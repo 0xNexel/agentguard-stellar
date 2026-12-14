@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import {
+  Account,
   Address,
   BASE_FEE,
   Contract,
   Keypair,
+  MuxedAccount,
   Networks,
   Operation,
   TransactionBuilder,
@@ -383,6 +385,36 @@ export class AgentGuardClient {
       result: decodeBudgetStatus(out.result),
     };
   }
+
+  public async withdraw(params: {
+    ownerSecret: string;
+    asset: string;
+    toMuxedAddress: string;
+    amount: bigint;
+  }): Promise<{ txHash: string; ledger: number; result: bigint }> {
+    const out = await this.invokeWrite<string | number | bigint>(
+      params.ownerSecret,
+      'withdraw',
+      [
+        Address.fromString(params.asset).toScVal(),
+        Address.fromString(params.toMuxedAddress).toScVal(),
+        nativeToScVal(params.amount, { type: 'i128' }),
+      ],
+    );
+    return {
+      txHash: out.txHash,
+      ledger: out.ledger,
+      result: BigInt(out.result),
+    };
+  }
+}
+
+export function buildMuxedAddress(
+  basePublicKey: string,
+  muxedId: bigint | number | string,
+): string {
+  const base = new Account(basePublicKey, '0');
+  return new MuxedAccount(base, String(muxedId)).accountId();
 }
 
 export async function fundTestnetAccount(publicKey: string): Promise<void> {
@@ -409,12 +441,14 @@ export async function bootstrapFreshTestnetVault(options: {
 
   const owner = Keypair.random();
   const agent = Keypair.random();
+  const agent2 = Keypair.random();
   const merchant = Keypair.random();
   const rogue = Keypair.random();
 
   await Promise.all([
     fundTestnetAccount(owner.publicKey()),
     fundTestnetAccount(agent.publicKey()),
+    fundTestnetAccount(agent2.publicKey()),
     fundTestnetAccount(merchant.publicKey()),
     fundTestnetAccount(rogue.publicKey()),
   ]);
@@ -494,10 +528,27 @@ export async function bootstrapFreshTestnetVault(options: {
     },
   });
 
+  await client.setPolicy({
+    ownerSecret: owner.secret(),
+    agent: agent2.publicKey(),
+    policy: {
+      perTxLimit: 10_000_000n,
+      windowLimit: 30_000_000n,
+      windowSeconds: 3_600,
+      expiresAt: Math.floor(Date.now() / 1000) + 30 * 86_400,
+      allowedMerchants: [merchant.publicKey()],
+      allowAnyMerchant: false,
+      allowedAssets: [xlmSacId],
+      active: true,
+      label: 'ops_bot',
+    },
+  });
+
   return {
     contractId,
     owner,
     agent,
+    agent2,
     merchant,
     rogue,
   };

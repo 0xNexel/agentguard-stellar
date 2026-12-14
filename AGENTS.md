@@ -26,6 +26,7 @@ stellar contract build --manifest-path contracts/agentguard-vault/Cargo.toml --o
 
 ```bash
 npm run cli -- status
+npm run cli -- mission ops
 npm run cli -- pay http://127.0.0.1:4020/x402/market-brief
 npm run cli -- attack over-limit
 npm run cli -- attack rogue-merchant

@@ -14,6 +14,8 @@ export interface AgentGuardConfig {
   ownerSecretKey: string;
   agentPublicKey: string;
   agentSecretKey: string;
+  agent2PublicKey?: string;
+  agent2SecretKey?: string;
   merchantPublicKey: string;
   roguePublicKey: string;
 }
@@ -57,6 +59,8 @@ export function loadConfig(): AgentGuardConfig {
     ownerSecretKey: required('OWNER_SECRET_KEY'),
     agentPublicKey: required('AGENT_PUBLIC_KEY'),
     agentSecretKey: required('AGENT_SECRET_KEY'),
+    agent2PublicKey: process.env.AGENT2_PUBLIC_KEY?.trim() || undefined,
+    agent2SecretKey: process.env.AGENT2_SECRET_KEY?.trim() || undefined,
     merchantPublicKey: required('MERCHANT_PUBLIC_KEY'),
     roguePublicKey: required('ROGUE_PUBLIC_KEY'),
   };

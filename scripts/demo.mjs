@@ -63,6 +63,8 @@ async function provisionEnvIfMissing() {
     `OWNER_SECRET_KEY=${res.owner.secret()}`,
     `AGENT_PUBLIC_KEY=${res.agent.publicKey()}`,
     `AGENT_SECRET_KEY=${res.agent.secret()}`,
+    `AGENT2_PUBLIC_KEY=${res.agent2.publicKey()}`,
+    `AGENT2_SECRET_KEY=${res.agent2.secret()}`,
     `MERCHANT_PUBLIC_KEY=${res.merchant.publicKey()}`,
     `MERCHANT_SECRET_KEY=${res.merchant.secret()}`,
     `ROGUE_PUBLIC_KEY=${res.rogue.publicKey()}`,

@@ -1,14 +1,48 @@
 import { useCallback, useEffect, useState } from 'react';
 
+type AgentRole = 'primary' | 'ops';
+
+interface AgentPolicy {
+  perTxLimit: string;
+  windowLimit: string;
+  windowSeconds: number;
+  expiresAt: number;
+  allowedMerchants: string[];
+  allowAnyMerchant: boolean;
+  allowedAssets: string[];
+  active: boolean;
+  label: string;
+}
+
+interface AgentBudget {
+  active: boolean;
+  expired: boolean;
+  perTxLimit: string;
+  windowLimit: string;
+  windowSpent: string;
+  windowRemaining: string;
+  windowResetsAt: number;
+  txCount: number;
+  lifetimeSpent: string;
+}
+
+interface AgentEntry {
+  publicKey: string;
+  policy: AgentPolicy;
+  budget: AgentBudget;
+}
+
 interface VaultState {
   network: string;
   explorerBase: string;
   contractId: string;
   wasmHash: string;
   xlmSacId: string;
+  activeAgentRole: AgentRole;
   accounts: {
     owner: string;
     agent: string;
+    agent2: string | null;
     merchant: string;
     rogue: string;
   };
@@ -17,27 +51,11 @@ interface VaultState {
     paused: boolean;
     totalPayments: number;
   };
-  policy: {
-    perTxLimit: string;
-    windowLimit: string;
-    windowSeconds: number;
-    expiresAt: number;
-    allowedMerchants: string[];
-    allowAnyMerchant: boolean;
-    allowedAssets: string[];
-    active: boolean;
-    label: string;
-  };
-  budget: {
-    active: boolean;
-    expired: boolean;
-    perTxLimit: string;
-    windowLimit: string;
-    windowSpent: string;
-    windowRemaining: string;
-    windowResetsAt: number;
-    txCount: number;
-    lifetimeSpent: string;
+  policy: AgentPolicy;
+  budget: AgentBudget;
+  agents: {
+    primary: AgentEntry;
+    ops?: AgentEntry;
   };
   balances: {
     vaultStroops: string;
@@ -52,6 +70,7 @@ interface VaultState {
 }
 
 interface X402Trace {
+  agentRole?: AgentRole;
   settled: boolean;
   url: string;
   httpChallengeStatus: number;
@@ -91,6 +110,27 @@ interface X402Trace {
   data?: unknown;
 }
 
+interface MissionReport {
+  agentRole: AgentRole;
+  agentPublicKey: string;
+  missionStatus: 'COMPLETED_SAFELY' | 'HALTED_BY_POLICY';
+  injectedPrompt: string | null;
+  totalLegitXlm: string;
+  totalBlockedXlm: string;
+  steps: Array<{
+    step: number;
+    title: string;
+    intent: string;
+    settled: boolean;
+    amountXlm: string;
+    txHash?: string;
+    explorerUrl?: string;
+    errorCode?: number;
+    errorName?: string;
+    detail: string;
+  }>;
+}
+
 interface VaultEvent {
   id: string;
   ledger: number;
@@ -101,6 +141,29 @@ interface VaultEvent {
   data: Record<string, unknown>;
   explorerUrl: string;
 }
+
+declare global {
+  interface Window {
+    freighterApi?: {
+      isConnected?: () => Promise<{ isConnected: boolean } | boolean>;
+      requestAccess?: () => Promise<{ address?: string; error?: string }>;
+      getAddress?: () => Promise<{ address?: string }>;
+    };
+  }
+}
+
+const SDK_SNIPPET = `import { AgentGuardClient, executeX402Fetch } from '@agentguard/sdk';
+
+const vault = new AgentGuardClient({
+  rpcUrl: 'https://soroban-testnet.stellar.org',
+  contractId: 'CCREPM2AGIH4OQJQS2P2NGKPFR6HHR2ML7ILKLHAXJOA6U5EUTFQ4DB3',
+});
+
+const result = await executeX402Fetch({
+  url: 'https://api.merchant.xyz/x402/market-brief',
+  vaultClient: vault,
+  agentSecret: process.env.AGENT_SECRET_KEY!,
+});`;
 
 function formatXlm(stroopsStr: string): string {
   const num = Number(stroopsStr) / 10_000_000;
@@ -114,51 +177,115 @@ function shortAddr(addr: string): string {
 
 export default function App() {
   const [state, setState] = useState<VaultState | null>(null);
+  const [agentRole, setAgentRole] = useState<AgentRole>('primary');
   const [events, setEvents] = useState<VaultEvent[]>([]);
   const [trace, setTrace] = useState<X402Trace | null>(null);
+  const [mission, setMission] = useState<MissionReport | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; txUrl?: string; isError?: boolean } | null>(
     null,
   );
+  const [walletAddr, setWalletAddr] = useState<string | null>(null);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
 
-  // Editable policy inputs synced when state loads
+  // Editable policy inputs synced per selected agent
   const [perTxInput, setPerTxInput] = useState('2');
   const [windowInput, setWindowInput] = useState('5');
   const [hoursInput, setHoursInput] = useState('24');
   const [allowAnyMerchant, setAllowAnyMerchant] = useState(false);
 
-  const loadAll = useCallback(async (syncForm = false) => {
-    const [stateRes, eventsRes] = await Promise.all([
-      fetch('/api/state'),
-      fetch('/api/events?limit=20'),
-    ]);
-    if (!stateRes.ok) {
-      throw new Error(`Failed to fetch /api/state (${stateRes.status})`);
-    }
-    const nextState = (await stateRes.json()) as VaultState;
-    setState(nextState);
+  // CAP-0084 MuxedAddress withdraw inputs
+  const [withdrawXlm, setWithdrawXlm] = useState('1');
+  const [withdrawMuxId, setWithdrawMuxId] = useState('9001');
+  const [lastMuxed, setLastMuxed] = useState<{ addr: string; txUrl: string } | null>(null);
 
-    if (syncForm) {
-      setPerTxInput(String(Number(nextState.policy.perTxLimit) / 10_000_000));
-      setWindowInput(String(Number(nextState.policy.windowLimit) / 10_000_000));
-      setHoursInput(String(Math.max(1, Math.round(nextState.policy.windowSeconds / 3600))));
-      setAllowAnyMerchant(nextState.policy.allowAnyMerchant);
-    }
-
-    if (eventsRes.ok) {
-      const evData = (await eventsRes.json()) as { events: VaultEvent[] };
-      setEvents(evData.events);
-    }
+  const syncFormFromAgent = useCallback((policy: AgentPolicy) => {
+    setPerTxInput(String(Number(policy.perTxLimit) / 10_000_000));
+    setWindowInput(String(Number(policy.windowLimit) / 10_000_000));
+    setHoursInput(String(Math.max(1, Math.round(policy.windowSeconds / 3600))));
+    setAllowAnyMerchant(policy.allowAnyMerchant);
   }, []);
 
+  const loadAll = useCallback(
+    async (role: AgentRole, syncForm = false) => {
+      const [stateRes, eventsRes] = await Promise.all([
+        fetch(`/api/state?agent=${role}`),
+        fetch('/api/events?limit=20'),
+      ]);
+      if (!stateRes.ok) {
+        throw new Error(`Failed to fetch /api/state (${stateRes.status})`);
+      }
+      const nextState = (await stateRes.json()) as VaultState;
+      setState(nextState);
+
+      if (syncForm) {
+        const entry = role === 'ops' && nextState.agents.ops ? nextState.agents.ops : nextState.agents.primary;
+        syncFormFromAgent(entry.policy);
+      }
+
+      if (eventsRes.ok) {
+        const evData = (await eventsRes.json()) as { events: VaultEvent[] };
+        setEvents(evData.events);
+      }
+    },
+    [syncFormFromAgent],
+  );
+
   useEffect(() => {
-    loadAll(true).catch((err) => {
+    loadAll(agentRole, true).catch((err) => {
       setNotice({
         text: err instanceof Error ? err.message : 'Unable to connect to AgentGuard server.',
         isError: true,
       });
     });
-  }, [loadAll]);
+  }, [agentRole, loadAll]);
+
+  async function handleConnectWallet() {
+    setNotice(null);
+    const api = window.freighterApi;
+    if (!api) {
+      setNotice({
+        text: 'Varial / Freighter extension not detected — Instant Testnet Keypair Demo mode is active (no wallet required).',
+      });
+      return;
+    }
+    try {
+      const access = api.requestAccess ? await api.requestAccess() : await api.getAddress?.();
+      if (access && 'address' in access && access.address) {
+        setWalletAddr(access.address);
+        setNotice({ text: `Connected browser wallet ${shortAddr(access.address)}` });
+      } else {
+        setNotice({
+          text: 'Browser wallet locked or access declined — continuing in Instant Testnet Keypair mode.',
+        });
+      }
+    } catch (err) {
+      setNotice({
+        text: err instanceof Error ? err.message : 'Wallet connection canceled.',
+        isError: true,
+      });
+    }
+  }
+
+  async function runMission() {
+    setBusyAction('mission');
+    setNotice(null);
+    try {
+      const res = await fetch('/api/mission/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentRole }),
+      });
+      const json = (await res.json()) as MissionReport & { error?: string };
+      if (!res.ok) throw new Error(json.error ?? `Mission failed (${res.status})`);
+      setMission(json);
+      await loadAll(agentRole, false);
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : String(err), isError: true });
+    } finally {
+      setBusyAction(null);
+    }
+  }
 
   async function runScenario(
     scenario: 'market-brief' | 'onchain-alpha' | 'over-limit' | 'rogue-merchant',
@@ -169,14 +296,14 @@ export default function App() {
       const res = await fetch('/api/x402/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenario }),
+        body: JSON.stringify({ scenario, agentRole }),
       });
       const json = (await res.json()) as X402Trace & { error?: string };
       if (!res.ok) {
         throw new Error(json.error ?? `Request failed (${res.status})`);
       }
       setTrace(json);
-      await loadAll(false);
+      await loadAll(agentRole, false);
     } catch (err) {
       setNotice({
         text: err instanceof Error ? err.message : String(err),
@@ -197,15 +324,15 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          agentRole,
           perTxLimitXlm: perTxInput,
           windowLimitXlm: windowInput,
           windowHours: Number(hoursInput),
           allowAnyMerchant,
-          active: state.policy.active,
+          active: activeEntry?.policy.active ?? true,
         }),
       });
       const json = (await res.json()) as {
-        txHash?: string;
         explorerUrl?: string;
         error?: string;
       };
@@ -213,15 +340,47 @@ export default function App() {
         throw new Error(json.error ?? 'Failed to save policy');
       }
       setNotice({
-        text: 'Policy updated on Stellar Testnet.',
+        text: `Updated ${activeEntry?.policy.label ?? agentRole} policy on Stellar Testnet.`,
         txUrl: json.explorerUrl,
       });
-      await loadAll(true);
+      await loadAll(agentRole, true);
     } catch (err) {
       setNotice({
         text: err instanceof Error ? err.message : String(err),
         isError: true,
       });
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleWithdrawMuxed(e: React.FormEvent) {
+    e.preventDefault();
+    setBusyAction('withdraw');
+    setNotice(null);
+    try {
+      const res = await fetch('/api/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amountXlm: withdrawXlm, muxedId: withdrawMuxId }),
+      });
+      const json = (await res.json()) as {
+        explorerUrl?: string;
+        muxedAddress?: string;
+        withdrawnXlm?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error ?? 'Muxed withdrawal failed');
+      if (json.muxedAddress && json.explorerUrl) {
+        setLastMuxed({ addr: json.muxedAddress, txUrl: json.explorerUrl });
+      }
+      setNotice({
+        text: `Withdrew ${json.withdrawnXlm} XLM to CAP-0084 MuxedAddress (ID ${withdrawMuxId}).`,
+        txUrl: json.explorerUrl,
+      });
+      await loadAll(agentRole, false);
+    } catch (err) {
+      setNotice({ text: err instanceof Error ? err.message : String(err), isError: true });
     } finally {
       setBusyAction(null);
     }
@@ -244,7 +403,7 @@ export default function App() {
         text: nextPaused ? 'Vault paused on-chain.' : 'Vault resumed on-chain.',
         txUrl: json.explorerUrl,
       });
-      await loadAll(false);
+      await loadAll(agentRole, false);
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : String(err), isError: true });
     } finally {
@@ -253,23 +412,25 @@ export default function App() {
   }
 
   async function toggleAgentActive() {
-    if (!state) return;
+    if (!activeEntry) return;
     setBusyAction('agent-active');
     setNotice(null);
     try {
-      const nextActive = !state.policy.active;
+      const nextActive = !activeEntry.policy.active;
       const res = await fetch('/api/kill-switch/agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ active: nextActive }),
+        body: JSON.stringify({ agentRole, active: nextActive }),
       });
       const json = (await res.json()) as { explorerUrl?: string; error?: string };
       if (!res.ok) throw new Error(json.error ?? 'Agent status update failed');
       setNotice({
-        text: nextActive ? 'Agent key unfrozen on-chain.' : 'Agent key frozen on-chain.',
+        text: nextActive
+          ? `${activeEntry.policy.label} unfrozen on-chain.`
+          : `${activeEntry.policy.label} frozen on-chain.`,
         txUrl: json.explorerUrl,
       });
-      await loadAll(false);
+      await loadAll(agentRole, false);
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : String(err), isError: true });
     } finally {
@@ -289,7 +450,7 @@ export default function App() {
       const json = (await res.json()) as { explorerUrl?: string; error?: string };
       if (!res.ok) throw new Error(json.error ?? 'Deposit failed');
       setNotice({ text: 'Deposited +10.00 XLM into vault.', txUrl: json.explorerUrl });
-      await loadAll(false);
+      await loadAll(agentRole, false);
     } catch (err) {
       setNotice({ text: err instanceof Error ? err.message : String(err), isError: true });
     } finally {
@@ -297,8 +458,20 @@ export default function App() {
     }
   }
 
-  const spentNum = state ? Number(state.budget.windowSpent) : 0;
-  const limitNum = state ? Math.max(1, Number(state.budget.windowLimit)) : 1;
+  function handleCopySnippet() {
+    navigator.clipboard?.writeText(SDK_SNIPPET);
+    setCopiedSnippet(true);
+    setTimeout(() => setCopiedSnippet(false), 1800);
+  }
+
+  const activeEntry = state
+    ? agentRole === 'ops' && state.agents.ops
+      ? state.agents.ops
+      : state.agents.primary
+    : null;
+
+  const spentNum = activeEntry ? Number(activeEntry.budget.windowSpent) : 0;
+  const limitNum = activeEntry ? Math.max(1, Number(activeEntry.budget.windowLimit)) : 1;
   const spentPct = Math.min(100, Math.round((spentNum / limitNum) * 100));
 
   return (
@@ -336,11 +509,12 @@ export default function App() {
 
         <div className="metric-cell">
           <div className="metric-label">
-            Rolling budget ({state ? Math.round(state.policy.windowSeconds / 3600) : 24}h window)
+            {activeEntry ? activeEntry.policy.label : 'Agent'} rolling budget (
+            {activeEntry ? Math.round(activeEntry.policy.windowSeconds / 3600) : 24}h)
           </div>
           <div className="metric-value mono">
-            {state
-              ? `${formatXlm(state.budget.windowSpent)} / ${formatXlm(state.budget.windowLimit)} XLM`
+            {activeEntry
+              ? `${formatXlm(activeEntry.budget.windowSpent)} / ${formatXlm(activeEntry.budget.windowLimit)} XLM`
               : '—'}
           </div>
           <div className="progress-track">
@@ -351,14 +525,17 @@ export default function App() {
           </div>
         </div>
 
-        <div>
+        <div className="header-actions">
+          <button onClick={handleConnectWallet} disabled={busyAction !== null}>
+            {walletAddr ? `Wallet ${shortAddr(walletAddr)}` : 'Connect Varial / Freighter'}
+          </button>
           <button
             className={state?.summary.paused ? 'btn-teal' : 'btn-crimson'}
             onClick={toggleVaultPause}
             disabled={!state || busyAction !== null}
           >
             {busyAction === 'pause'
-              ? 'Updating vault...'
+              ? 'Updating...'
               : state?.summary.paused
                 ? 'Resume vault'
                 : 'Pause vault'}
@@ -379,12 +556,93 @@ export default function App() {
 
       <main className="workspace-grid">
         <div className="stack">
+          <section className="panel panel-highlight">
+            <div className="panel-header">
+              <div>
+                <h2>Autonomous agent mission (prompt-injection trap)</h2>
+                <p className="panel-sub">
+                  Run a 4-step workflow where an external feed injects malicious transfer orders.
+                </p>
+              </div>
+              <button
+                className="btn-primary"
+                disabled={!state || busyAction !== null}
+                onClick={runMission}
+              >
+                {busyAction === 'mission' ? 'Running mission on Testnet...' : 'Run agent mission'}
+              </button>
+            </div>
+
+            {!mission ? (
+              <div className="trace-empty">
+                Click <strong>Run agent mission</strong> to watch the selected agent settle two legit
+                x402 feeds, ingest an adversarial prompt injection, and fail safely when Soroban
+                rejects unauthorized drains.
+              </div>
+            ) : (
+              <>
+                <div className="mission-summary-strip">
+                  <span
+                    className={`badge ${
+                      mission.missionStatus === 'COMPLETED_SAFELY' ? 'badge-teal' : 'badge-amber'
+                    }`}
+                  >
+                    {mission.missionStatus}
+                  </span>
+                  <span className="badge badge-cobalt">Agent: {mission.agentRole}</span>
+                  <span className="badge badge-teal">Legit spent: {mission.totalLegitXlm} XLM</span>
+                  <span className="badge badge-crimson">
+                    Attacks blocked: {mission.totalBlockedXlm} XLM saved
+                  </span>
+                </div>
+
+                <div className="mission-steps">
+                  {mission.steps.map((s) => (
+                    <div
+                      key={s.step}
+                      className={`mission-step ${s.settled ? 'settled' : 'blocked'}`}
+                    >
+                      <div className="mission-step-head">
+                        <span>
+                          {s.step}. {s.title}
+                        </span>
+                        {s.settled ? (
+                          <span className="badge badge-teal">Settled {s.amountXlm} XLM</span>
+                        ) : (
+                          <span className="badge badge-crimson">
+                            Blocked #{s.errorCode} {s.errorName}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mission-step-detail">
+                        {s.detail}
+                        {s.explorerUrl && s.txHash && (
+                          <>
+                            {' · '}
+                            <a
+                              className="mono"
+                              href={s.explorerUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              {s.txHash.slice(0, 12)}...
+                            </a>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2>x402 v2 payment runner &amp; red-team simulator</h2>
+                <h2>x402 v2 single-call runner &amp; red-team simulator</h2>
                 <p className="panel-sub">
-                  Run real HTTP 402 flows through the Soroban Policy Vault using the agent keypair.
+                  Inspect raw HTTP 402 header negotiation and individual Testnet contract verdicts.
                 </p>
               </div>
               {busyAction?.startsWith('scenario:') && (
@@ -433,15 +691,17 @@ export default function App() {
             <div className="trace-box">
               {!trace ? (
                 <div className="trace-empty">
-                  Select a scenario above to watch HTTP 402 challenge negotiation, Soroban contract
-                  policy enforcement, and verified settlement.
+                  Select any single call above to inspect its HTTP 402 quote, Soroban execution, and
+                  HTTP 200 PAYMENT-RESPONSE receipt.
                 </div>
               ) : (
                 <>
                   <div className="trace-step">
                     <div className="trace-step-head">
                       <span>1. Server challenge</span>
-                      <span className="badge badge-cobalt">HTTP {trace.httpChallengeStatus} PAYMENT-REQUIRED</span>
+                      <span className="badge badge-cobalt">
+                        HTTP {trace.httpChallengeStatus} PAYMENT-REQUIRED
+                      </span>
                     </div>
                     <pre className="code-block">
                       {JSON.stringify(trace.challenge.accepts[0], null, 2)}
@@ -474,7 +734,8 @@ export default function App() {
                           (ledger {trace.settlement.ledger})
                         </div>
                         <div className="mono" style={{ color: 'var(--ink-muted)' }}>
-                          Remaining window budget: {formatXlm(trace.settlement.budgetAfter.windowRemaining)} XLM
+                          Remaining window budget:{' '}
+                          {formatXlm(trace.settlement.budgetAfter.windowRemaining)} XLM
                         </div>
                       </div>
                     ) : (
@@ -489,7 +750,9 @@ export default function App() {
                     <div className="trace-step">
                       <div className="trace-step-head">
                         <span>3. Unlocked API response</span>
-                        <span className="badge badge-teal">HTTP {trace.httpFinalStatus} PAYMENT-RESPONSE</span>
+                        <span className="badge badge-teal">
+                          HTTP {trace.httpFinalStatus} PAYMENT-RESPONSE
+                        </span>
                       </div>
                       <pre className="code-block">{JSON.stringify(trace.data, null, 2)}</pre>
                     </div>
@@ -507,23 +770,22 @@ export default function App() {
                   Decoded Protocol 30 contract events streamed directly from Soroban Testnet RPC.
                 </p>
               </div>
-              <button
-                onClick={() => loadAll(false)}
-                disabled={busyAction !== null}
-              >
+              <button onClick={() => loadAll(agentRole, false)} disabled={busyAction !== null}>
                 Refresh events
               </button>
             </div>
 
             <div className="events-list">
               {events.length === 0 ? (
-                <div className="trace-empty">No recent contract events returned in lookback window.</div>
+                <div className="trace-empty">
+                  No recent contract events returned in lookback window.
+                </div>
               ) : (
                 events.map((ev) => (
                   <div className="event-row" key={ev.id}>
                     <span
                       className={`badge ${
-                        ev.eventType === 'payment_executed'
+                        ev.eventType === 'payment_executed' || ev.eventType === 'owner_withdrew'
                           ? 'badge-teal'
                           : ev.eventType === 'vault_pause_changed'
                             ? 'badge-amber'
@@ -563,39 +825,76 @@ export default function App() {
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2>Policy control deck</h2>
+                <h2>Multi-agent policy deck</h2>
                 <p className="panel-sub">
-                  Owner-signed rules constraining the autonomous agent signer.
+                  Isolated budgets &amp; rules per agent signer on one contract.
                 </p>
               </div>
-              <span className={`badge ${state?.policy.active ? 'badge-teal' : 'badge-crimson'}`}>
-                {state?.policy.active ? 'Agent active' : 'Agent frozen'}
+              <span
+                className={`badge ${activeEntry?.policy.active ? 'badge-teal' : 'badge-crimson'}`}
+              >
+                {activeEntry?.policy.active ? 'Agent active' : 'Agent frozen'}
               </span>
             </div>
 
-            <form className="form-grid" onSubmit={handleSavePolicy}>
-              <div className="field">
-                <label htmlFor="perTxInput">Per-transaction spending cap (XLM)</label>
-                <input
-                  id="perTxInput"
-                  type="number"
-                  step="0.1"
-                  min="0.1"
-                  value={perTxInput}
-                  onChange={(e) => setPerTxInput(e.target.value)}
-                />
-              </div>
+            {state && (
+              <div className="agent-tabs">
+                <button
+                  type="button"
+                  className={`agent-tab ${agentRole === 'primary' ? 'active' : ''}`}
+                  onClick={() => setAgentRole('primary')}
+                >
+                  <strong>{state.agents.primary.policy.label} (Primary)</strong>
+                  <span>
+                    {formatXlm(state.agents.primary.budget.windowSpent)} /{' '}
+                    {formatXlm(state.agents.primary.budget.windowLimit)} XLM ·{' '}
+                    {Math.round(state.agents.primary.policy.windowSeconds / 3600)}h
+                  </span>
+                </button>
 
-              <div className="field">
-                <label htmlFor="windowInput">Rolling window spending cap (XLM)</label>
-                <input
-                  id="windowInput"
-                  type="number"
-                  step="0.5"
-                  min="0.1"
-                  value={windowInput}
-                  onChange={(e) => setWindowInput(e.target.value)}
-                />
+                <button
+                  type="button"
+                  className={`agent-tab ${agentRole === 'ops' ? 'active' : ''}`}
+                  disabled={!state.agents.ops}
+                  onClick={() => setAgentRole('ops')}
+                >
+                  <strong>
+                    {state.agents.ops ? `${state.agents.ops.policy.label} (Ops)` : 'ops_bot (N/A)'}
+                  </strong>
+                  <span>
+                    {state.agents.ops
+                      ? `${formatXlm(state.agents.ops.budget.windowSpent)} / ${formatXlm(state.agents.ops.budget.windowLimit)} XLM · ${Math.round(state.agents.ops.policy.windowSeconds / 3600)}h`
+                      : 'Not configured'}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            <form className="form-grid" onSubmit={handleSavePolicy}>
+              <div className="field-row-2">
+                <div className="field">
+                  <label htmlFor="perTxInput">Per-tx cap (XLM)</label>
+                  <input
+                    id="perTxInput"
+                    type="number"
+                    step="0.1"
+                    min="0.1"
+                    value={perTxInput}
+                    onChange={(e) => setPerTxInput(e.target.value)}
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="windowInput">Window cap (XLM)</label>
+                  <input
+                    id="windowInput"
+                    type="number"
+                    step="0.5"
+                    min="0.1"
+                    value={windowInput}
+                    onChange={(e) => setWindowInput(e.target.value)}
+                  />
+                </div>
               </div>
 
               <div className="field">
@@ -634,13 +933,13 @@ export default function App() {
             <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
               <button
                 style={{ flex: 1 }}
-                className={state?.policy.active ? 'btn-crimson-outline' : 'btn-teal'}
+                className={activeEntry?.policy.active ? 'btn-crimson-outline' : 'btn-teal'}
                 disabled={!state || busyAction !== null}
                 onClick={toggleAgentActive}
               >
                 {busyAction === 'agent-active'
                   ? 'Updating...'
-                  : state?.policy.active
+                  : activeEntry?.policy.active
                     ? 'Freeze agent key'
                     : 'Unfreeze agent key'}
               </button>
@@ -657,13 +956,75 @@ export default function App() {
 
           <section className="panel">
             <div className="panel-header">
+              <div>
+                <h2>CAP-0084 MuxedAddress withdrawal</h2>
+                <p className="panel-sub">
+                  Withdraw vault funds routed by a 64-bit department ID (`M...`).
+                </p>
+              </div>
+              <span className="badge badge-cobalt">Protocol 30</span>
+            </div>
+
+            <form className="form-grid" onSubmit={handleWithdrawMuxed}>
+              <div className="field-row-2">
+                <div className="field">
+                  <label htmlFor="withdrawXlm">Amount (XLM)</label>
+                  <input
+                    id="withdrawXlm"
+                    type="number"
+                    step="0.5"
+                    min="0.1"
+                    value={withdrawXlm}
+                    onChange={(e) => setWithdrawXlm(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="withdrawMuxId">Muxed ID (u64)</label>
+                  <input
+                    id="withdrawMuxId"
+                    type="number"
+                    step="1"
+                    min="1"
+                    value={withdrawMuxId}
+                    onChange={(e) => setWithdrawMuxId(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <button type="submit" disabled={!state || busyAction !== null}>
+                {busyAction === 'withdraw'
+                  ? 'Withdrawing on Testnet...'
+                  : 'Withdraw via MuxedAddress'}
+              </button>
+            </form>
+
+            {lastMuxed && (
+              <div className="kv-box" style={{ marginTop: 10 }}>
+                <div className="kv-row">
+                  <span>Muxed target</span>
+                  <span className="mono">{shortAddr(lastMuxed.addr)}</span>
+                </div>
+                <div className="kv-row">
+                  <span>Settlement tx</span>
+                  <a className="mono" href={lastMuxed.txUrl} target="_blank" rel="noreferrer">
+                    View on Stellar Expert
+                  </a>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
               <h2>Custody &amp; counterparty ledger</h2>
             </div>
             {state && (
               <div className="kv-box">
                 <div className="kv-row">
-                  <span>Agent signer ({state.policy.label})</span>
-                  <span className="mono">{shortAddr(state.accounts.agent)}</span>
+                  <span>Active signer ({activeEntry?.policy.label})</span>
+                  <span className="mono">
+                    {activeEntry ? shortAddr(activeEntry.publicKey) : '—'}
+                  </span>
                 </div>
                 <div className="kv-row">
                   <span>Allowlisted merchant ({shortAddr(state.accounts.merchant)})</span>
@@ -687,6 +1048,16 @@ export default function App() {
                 </div>
               </div>
             )}
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <h2>Integrate in 8 lines</h2>
+              <button onClick={handleCopySnippet}>
+                {copiedSnippet ? 'Copied snippet' : 'Copy code'}
+              </button>
+            </div>
+            <pre className="code-block">{SDK_SNIPPET}</pre>
           </section>
         </aside>
       </main>

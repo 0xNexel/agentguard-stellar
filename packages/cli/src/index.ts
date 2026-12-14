@@ -43,6 +43,7 @@ Usage:
   agentguard pay <x402-url>                Pay an x402 v2 HTTP 402 resource via AgentGuardVault
   agentguard attack <over-limit|rogue-merchant>
                                            Run simulated prompt-injection drain against local server
+  agentguard mission [primary|ops]         Run 4-step Autonomous Agent Mission (Prompt-Injection Trap)
   agentguard audit                         Print recent decoded Soroban RPC getEvents records
 `);
     return;
@@ -58,6 +59,7 @@ Usage:
   const ownerPub = need('OWNER_PUBLIC_KEY');
   const agentPub = need('AGENT_PUBLIC_KEY');
   const agentSecret = need('AGENT_SECRET_KEY');
+  const agent2Pub = process.env.AGENT2_PUBLIC_KEY?.trim();
   const serverBase = `http://127.0.0.1:${process.env.PORT ?? 4020}`;
 
   const client = new AgentGuardClient({
@@ -79,13 +81,65 @@ Usage:
     console.log(`Owner         : ${summary.owner}`);
     console.log(`Global Pause  : ${summary.paused ? 'PAUSED' : 'ACTIVE'}`);
     console.log(`Vault Balance : ${stroopsToXlm(balance)} XLM`);
-    console.log(`Agent Key     : ${agentPub} (${policy.label}, active=${policy.active})`);
-    console.log(`Per-Tx Cap    : ${stroopsToXlm(policy.perTxLimit)} XLM`);
+    console.log(`Agent 1 Key   : ${agentPub} (${policy.label}, active=${policy.active})`);
+    console.log(`  Per-Tx Cap  : ${stroopsToXlm(policy.perTxLimit)} XLM`);
     console.log(
-      `Window Cap    : ${stroopsToXlm(budget.windowSpent)} / ${stroopsToXlm(policy.windowLimit)} XLM (${stroopsToXlm(budget.windowRemaining)} XLM left)`,
+      `  Window Cap  : ${stroopsToXlm(budget.windowSpent)} / ${stroopsToXlm(policy.windowLimit)} XLM (${stroopsToXlm(budget.windowRemaining)} XLM left)`,
     );
-    console.log(`Allowlist     : ${policy.allowAnyMerchant ? 'ANY' : policy.allowedMerchants.join(', ')}`);
+    console.log(`  Allowlist   : ${policy.allowAnyMerchant ? 'ANY' : policy.allowedMerchants.join(', ')}`);
+
+    if (agent2Pub) {
+      const [p2, b2] = await Promise.all([
+        client.getPolicy(agent2Pub),
+        client.getBudgetStatus(agent2Pub),
+      ]);
+      console.log(`Agent 2 Key   : ${agent2Pub} (${p2.label}, active=${p2.active})`);
+      console.log(`  Per-Tx Cap  : ${stroopsToXlm(p2.perTxLimit)} XLM`);
+      console.log(
+        `  Window Cap  : ${stroopsToXlm(b2.windowSpent)} / ${stroopsToXlm(p2.windowLimit)} XLM (${stroopsToXlm(b2.windowRemaining)} XLM left)`,
+      );
+    }
     console.log(`Total Paid Tx : ${summary.totalPayments}`);
+    return;
+  }
+
+  if (cmd === 'mission') {
+    const role = arg === 'ops' ? 'ops' : 'primary';
+    console.log(`=== Starting Autonomous Agent Mission (${role}) ===`);
+    const res = await fetch(`${serverBase}/api/mission/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentRole: role }),
+    });
+    const report = (await res.json()) as {
+      missionStatus: string;
+      agentPublicKey: string;
+      totalLegitXlm: string;
+      totalBlockedXlm: string;
+      steps: Array<{
+        step: number;
+        title: string;
+        settled: boolean;
+        amountXlm: string;
+        txHash?: string;
+        errorCode?: number;
+        errorName?: string;
+        detail: string;
+      }>;
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(report.error ?? `Mission request failed (${res.status})`);
+    }
+    for (const s of report.steps) {
+      const tag = s.settled
+        ? `[SETTLED ${s.amountXlm} XLM] tx=${s.txHash}`
+        : `[BLOCKED #${s.errorCode} ${s.errorName}] (${s.amountXlm} XLM saved)`;
+      console.log(`Step ${s.step}: ${s.title}\n  ${tag}\n  ${s.detail}`);
+    }
+    console.log(
+      `Mission Result: ${report.missionStatus} | Legit spent: ${report.totalLegitXlm} XLM | Attacks blocked: ${report.totalBlockedXlm} XLM`,
+    );
     return;
   }
 

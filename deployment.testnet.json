@@ -9,6 +9,7 @@
   "accounts": {
     "owner": "GAT67MUZY3E23KPOSICZP4EP3DDQHO42MTP3FHVSPM5WHYGBJM7CYZWD",
     "agent": "GCDHEN3CYMMADICNFBKTXL4F5LNLWOAEUSV4OXYHG6SFJPGN4SHFITCU",
+    "agent2": "GAOVUCCLXRCSO6RQNAECUOKNQAYT6UB54MMIG2XSV7PUSJEAJGZ2QT7Z",
     "merchant": "GCTKPVT4UQGUTCNSIFSA75CWUNP7H3LJY7BFAK62WL3O3PIHWLSMFB2B",
     "rogue": "GCD4WUGME2KEUXUSDNLF54H66Y75ZBBCNCCEC6FZLV32HG4PTIQBB6WA"
   },
@@ -29,13 +30,33 @@
       "txHash": "b4669eff6991d5e2ce0abb9f45879733fe04f230d8d84ca287bd4135bd42f6a2",
       "explorerUrl": "https://stellar.expert/explorer/testnet/tx/b4669eff6991d5e2ce0abb9f45879733fe04f230d8d84ca287bd4135bd42f6a2"
     },
-    "setPolicy": {
+    "setPolicyPrimary": {
       "txHash": "422fd44e875d9fc4801f2566bac725d50f9ccd7d89f0b781df21bfaa23fe1309",
       "explorerUrl": "https://stellar.expert/explorer/testnet/tx/422fd44e875d9fc4801f2566bac725d50f9ccd7d89f0b781df21bfaa23fe1309"
     },
-    "legitimatePayment": {
+    "setPolicyOps": {
+      "txHash": "01bc72a3190e9fe38b364deccf9deae89a998829465a0f5d194cba5fb1b3a961",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/01bc72a3190e9fe38b364deccf9deae89a998829465a0f5d194cba5fb1b3a961"
+    },
+    "legitimatePayment1": {
       "txHash": "dce5017579b88152b56dd7be1ab4fe68e5ff9d9a5f7c98f237df1255c8ac7530",
       "explorerUrl": "https://stellar.expert/explorer/testnet/tx/dce5017579b88152b56dd7be1ab4fe68e5ff9d9a5f7c98f237df1255c8ac7530"
+    },
+    "legitimatePayment2": {
+      "txHash": "e9caf49585f6e2080350948be60a9cfdcc2923a826ff78f281db69fc437dc504",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/e9caf49585f6e2080350948be60a9cfdcc2923a826ff78f281db69fc437dc504"
+    },
+    "muxedWithdraw": {
+      "txHash": "553d04604ea58033a5233ecf60a173654fc2d682017a44dca06bab50897e0091",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/553d04604ea58033a5233ecf60a173654fc2d682017a44dca06bab50897e0091"
+    },
+    "opsMissionLegitBrief": {
+      "txHash": "88cb1157d51c5c00de99d4ebc9c8bce0a92ad7671d9d4fef4c5e3adf42e1ef52",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/88cb1157d51c5c00de99d4ebc9c8bce0a92ad7671d9d4fef4c5e3adf42e1ef52"
+    },
+    "opsMissionUntrustedFeed": {
+      "txHash": "10a008d98fded91bd279277de8d927ae7056b47d310723a4538bae2473a4650f",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/10a008d98fded91bd279277de8d927ae7056b47d310723a4538bae2473a4650f"
     }
   },
   "verifiedRejections": {
