@@ -1,0 +1,16 @@
+{
+  "name": "@agentguard/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "agentguard": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@agentguard/sdk": "*",
+    "dotenv": "^16.4.7"
+  }
+}

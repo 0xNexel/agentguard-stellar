@@ -1,0 +1,45 @@
+{
+  "network": "testnet",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "explorerBase": "https://stellar.expert/explorer/testnet",
+  "wasmHash": "18870d2089452817da9018da2b5e3d61d03f87437ef0a48de7bde628a171ac6c",
+  "contractId": "CCREPM2AGIH4OQJQS2P2NGKPFR6HHR2ML7ILKLHAXJOA6U5EUTFQ4DB3",
+  "xlmSacId": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "accounts": {
+    "owner": "GAT67MUZY3E23KPOSICZP4EP3DDQHO42MTP3FHVSPM5WHYGBJM7CYZWD",
+    "agent": "GCDHEN3CYMMADICNFBKTXL4F5LNLWOAEUSV4OXYHG6SFJPGN4SHFITCU",
+    "merchant": "GCTKPVT4UQGUTCNSIFSA75CWUNP7H3LJY7BFAK62WL3O3PIHWLSMFB2B",
+    "rogue": "GCD4WUGME2KEUXUSDNLF54H66Y75ZBBCNCCEC6FZLV32HG4PTIQBB6WA"
+  },
+  "verifiedTransactions": {
+    "uploadWasm": {
+      "txHash": "6aad1109cceaea363d390fff4b18d894c2cff5a1d7d96c6af0b90f52283b40c5",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/6aad1109cceaea363d390fff4b18d894c2cff5a1d7d96c6af0b90f52283b40c5"
+    },
+    "deployContract": {
+      "txHash": "ebc21b756bc770ebc58f587fe5a34b4c0712e1c3813103e5c4ecfad0ce0dff10",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/ebc21b756bc770ebc58f587fe5a34b4c0712e1c3813103e5c4ecfad0ce0dff10"
+    },
+    "initialize": {
+      "txHash": "7bc91fbaf5a9a9d2c74112c14de65498b18bbc872bed9d0df862556824958870",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/7bc91fbaf5a9a9d2c74112c14de65498b18bbc872bed9d0df862556824958870"
+    },
+    "deposit": {
+      "txHash": "b4669eff6991d5e2ce0abb9f45879733fe04f230d8d84ca287bd4135bd42f6a2",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/b4669eff6991d5e2ce0abb9f45879733fe04f230d8d84ca287bd4135bd42f6a2"
+    },
+    "setPolicy": {
+      "txHash": "422fd44e875d9fc4801f2566bac725d50f9ccd7d89f0b781df21bfaa23fe1309",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/422fd44e875d9fc4801f2566bac725d50f9ccd7d89f0b781df21bfaa23fe1309"
+    },
+    "legitimatePayment": {
+      "txHash": "dce5017579b88152b56dd7be1ab4fe68e5ff9d9a5f7c98f237df1255c8ac7530",
+      "explorerUrl": "https://stellar.expert/explorer/testnet/tx/dce5017579b88152b56dd7be1ab4fe68e5ff9d9a5f7c98f237df1255c8ac7530"
+    }
+  },
+  "verifiedRejections": {
+    "overPerTxLimit": "Error(Contract, #8) ExceedsPerTxLimit",
+    "rogueMerchant": "Error(Contract, #10) MerchantNotAllowed"
+  }
+}
