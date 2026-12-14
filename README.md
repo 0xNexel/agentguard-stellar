@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/0xNexel/agentguard-stellar/actions/workflows/ci.yml/badge.svg)](https://github.com/0xNexel/agentguard-stellar/actions/workflows/ci.yml)
 
+**Live Demo (Stellar Testnet):** [https://agentguard-stellar.netlify.app](https://agentguard-stellar.netlify.app)
+
 **AgentGuard** is an on-chain spending guardrail, x402 v2 settlement pipeline, and audit workbench built for **Stellar Protocol 30 ("Bell")**. Instead of handing an AI agent an unrestricted private key, **AgentGuardVault** enforces per-transaction caps, rolling time-window limits, strict merchant/asset allowlists, session expiration, replay-proof nonces, and owner kill-switches directly inside a Soroban smart contract.
 
 ![AgentGuard Mission Control](./docs/mission-control.png)
@@ -43,6 +45,7 @@ Built for **Stellar Hacks: Full Orbit (Dec 2026)**.
 
 | Artifact | Identifier / Link |
 |---|---|
+| **Live Web App** | [`https://agentguard-stellar.netlify.app`](https://agentguard-stellar.netlify.app) |
 | **Network** | Stellar Testnet (`Test SDF Network ; September 2015`) |
 | **Contract ID** | [`CCREPM2AGIH4OQJQS2P2NGKPFR6HHR2ML7ILKLHAXJOA6U5EUTFQ4DB3`](https://stellar.expert/explorer/testnet/contract/CCREPM2AGIH4OQJQS2P2NGKPFR6HHR2ML7ILKLHAXJOA6U5EUTFQ4DB3) |
 | **WASM Hash** | `18870d2089452817da9018da2b5e3d61d03f87437ef0a48de7bde628a171ac6c` |
@@ -64,7 +67,15 @@ Full public deployment metadata is tracked in [deployment.testnet.json](./deploy
 - **Node.js `>= 22.12.0`** (`npm` workspaces)
 - Optional (only to recompile/test the Rust contract): **Rust (`wasm32v1-none`)** and **`stellar-cli` v30.0.1**
 
-### One-Command Launch
+### Try Live Without Installing Anything
+
+Open [`https://agentguard-stellar.netlify.app`](https://agentguard-stellar.netlify.app) and click **Run agent mission** (4-step Prompt-Injection Trap) or inspect the live x402 challenge header directly:
+
+```bash
+curl -i https://agentguard-stellar.netlify.app/x402/market-brief
+```
+
+### One-Command Local Launch
 
 ```bash
 git clone https://github.com/0xNexel/agentguard-stellar.git

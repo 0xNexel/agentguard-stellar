@@ -20,6 +20,7 @@
     "build:contract": "stellar contract build --manifest-path contracts/agentguard-vault/Cargo.toml --optimize"
   },
   "devDependencies": {
+    "@netlify/functions": "^7.0.0",
     "concurrently": "^9.1.2",
     "dotenv": "^16.4.7",
     "tsx": "^4.19.2",
